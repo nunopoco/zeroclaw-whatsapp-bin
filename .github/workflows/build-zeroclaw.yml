@@ -1,0 +1,63 @@
+name: Build ZeroClaw with WhatsApp Web
+
+on:
+  workflow_dispatch:
+    inputs:
+      zeroclaw_version:
+        description: 'ZeroClaw version tag (e.g. v0.1.7)'
+        required: true
+        default: 'v0.1.7'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Clone ZeroClaw at specified version
+        run: |
+          git clone --depth 1 --branch ${{ github.event.inputs.zeroclaw_version }} \
+            https://github.com/zeroclaw-labs/zeroclaw.git /tmp/zeroclaw
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            /tmp/zeroclaw/target
+          key: zeroclaw-${{ github.event.inputs.zeroclaw_version }}-whatsapp-web
+
+      - name: Build with whatsapp-web feature
+        working-directory: /tmp/zeroclaw
+        run: |
+          cargo build --release --features whatsapp-web --locked
+          ls -lh target/release/zeroclaw
+
+      - name: Package binary
+        run: |
+          cp /tmp/zeroclaw/target/release/zeroclaw .
+          tar czf zeroclaw-x86_64-linux-whatsapp.tar.gz zeroclaw
+          sha256sum zeroclaw-x86_64-linux-whatsapp.tar.gz > SHA256SUMS.txt
+
+      - name: Create or update release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zeroclaw-${{ github.event.inputs.zeroclaw_version }}
+          name: "ZeroClaw ${{ github.event.inputs.zeroclaw_version }} (WhatsApp Web)"
+          body: |
+            Custom ZeroClaw build with `--features whatsapp-web` enabled.
+            Based on ZeroClaw ${{ github.event.inputs.zeroclaw_version }}.
+
+            Target: x86_64-unknown-linux-gnu
+          files: |
+            zeroclaw-x86_64-linux-whatsapp.tar.gz
+            SHA256SUMS.txt
+          draft: false
+          prerelease: false
